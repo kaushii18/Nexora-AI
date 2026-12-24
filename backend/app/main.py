@@ -8,14 +8,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import chat, health
-from app.core.config import Settings, get_settings
+from app.core.config import REPO_ROOT, Settings, get_settings
 from app.core.exceptions import AIError
 from app.services.ai import AIProvider, create_ai_provider
 
 logger = logging.getLogger(__name__)
+FRONTEND_DIR = REPO_ROOT / "frontend"
 
 
 def _configure_logging(level: str) -> None:
@@ -93,6 +95,19 @@ def create_app(
 
     application.include_router(health.router, prefix="/api")
     application.include_router(chat.router, prefix="/api")
+
+    css_dir = FRONTEND_DIR / "css"
+    js_dir = FRONTEND_DIR / "js"
+    index_file = FRONTEND_DIR / "index.html"
+    if css_dir.is_dir():
+        application.mount("/css", StaticFiles(directory=css_dir), name="frontend-css")
+    if js_dir.is_dir():
+        application.mount("/js", StaticFiles(directory=js_dir), name="frontend-js")
+    if index_file.is_file():
+
+        @application.get("/", include_in_schema=False)
+        async def serve_frontend() -> FileResponse:
+            return FileResponse(index_file, media_type="text/html")
 
     return application
 

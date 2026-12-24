@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Nexora AI — a modern dark neural chat interface powered by FastAPI and Gemini."
+    />
+    <title>Nexora AI</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2322d3ee'/%3E%3Cstop offset='100%25' stop-color='%23818cf8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='%23080d18'/%3E%3Cpath d='M16 5l9.5 5.5v11L16 27l-9.5-5.5v-11L16 5z' fill='none' stroke='url(%23g)' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M11.5 20.5v-9l9 9v-9' fill='none' stroke='%23e2e8f0' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='5' r='1.7' fill='%2322d3ee'/%3E%3Ccircle cx='16' cy='27' r='1.7' fill='%23818cf8'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <!-- Ambient atmospheric backdrop -->
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="ambient-orb ambient-orb--cyan"></div>
+      <div class="ambient-orb ambient-orb--indigo"></div>
+      <div class="ambient-orb ambient-orb--teal"></div>
+      <div class="ambient-grid"></div>
+    </div>
+
+    <!-- Main application shell -->
+    <div class="app-shell">
+      <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+      <!-- Left sidebar -->
+      <aside class="sidebar" id="sidebar" aria-label="Conversations and status">
+        <div class="sidebar-header">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <defs>
+                  <linearGradient id="nexora-grad-brand" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#22d3ee" />
+                    <stop offset="55%" stop-color="#38bdf8" />
+                    <stop offset="100%" stop-color="#818cf8" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M16 3.5L26.8 9.75V22.25L16 28.5L5.2 22.25V9.75L16 3.5Z"
+                  fill="rgba(34, 211, 238, 0.08)"
+                  stroke="url(#nexora-grad-brand)"
+                  stroke-width="1.8"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M11.4 20.6V11.4L20.6 20.6V11.4"
+                  stroke="#f1f5f9"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <circle cx="16" cy="3.5" r="1.6" fill="#22d3ee" />
+                <circle cx="26.8" cy="22.25" r="1.4" fill="#818cf8" />
+                <circle cx="5.2" cy="22.25" r="1.4" fill="#38bdf8" />
+              </svg>
+            </div>
+            <div class="brand-copy">
+              <span class="brand-name">NEXORA <span class="brand-accent">AI</span></span>
+              <span class="brand-subtitle">Neural Interface</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="icon-btn sidebar-close-btn"
+            id="sidebar-close-btn"
+            aria-label="Close sidebar"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" class="new-chat-btn" id="new-chat-btn">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>New Chat</span>
+          <kbd class="shortcut-kbd" aria-hidden="true">Ctrl+K</kbd>
+        </button>
+
+        <div class="sidebar-section-label">Conversations</div>
+        <nav class="conversation-list" id="conversation-list" aria-label="Chat history"></nav>
+
+        <div class="sidebar-footer">
+          <div class="health-card" id="health-card" data-state="checking">
+            <div class="health-card-top">
+              <div class="health-indicator">
+                <span class="status-dot" id="health-dot"></span>
+                <span class="health-status-label" id="health-status-label">Checking API...</span>
+              </div>
+              <button
+                type="button"
+                class="icon-btn icon-btn--xs"
+                id="health-refresh-btn"
+                title="Refresh backend status"
+                aria-label="Refresh backend status"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+            </div>
+            <div class="health-card-meta">
+              <span class="health-model-label" id="health-model-label">provider: gemini</span>
+            </div>
+          </div>
+          <p class="security-note">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span>API key secured on backend</span>
+          </p>
+        </div>
+      </aside>
+
+      <!-- Main chat stage -->
+      <div class="main-stage">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              type="button"
+              class="icon-btn mobile-menu-btn"
+              id="mobile-menu-btn"
+              aria-label="Open conversations"
+              aria-controls="sidebar"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <path d="M4 7h16M4 12h16M4 17h10" />
+              </svg>
+            </button>
+            <div class="topbar-title-group">
+              <h1 class="active-chat-title" id="active-chat-title">New Chat</h1>
+              <span class="model-chip" id="model-badge" title="Active Gemini model">
+                <span class="model-chip-spark" aria-hidden="true"></span>
+                <span id="model-badge-text">Gemini</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <div class="connection-pill" id="connection-pill" data-state="checking" role="status" aria-live="polite">
+              <span class="status-dot" id="connection-pill-dot"></span>
+              <span id="connection-pill-text">Connecting</span>
+            </div>
+
+            <button
+              type="button"
+              class="icon-btn"
+              id="settings-btn"
+              title="Model parameters"
+              aria-label="Open model parameters"
+              aria-haspopup="dialog"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+                <circle cx="16" cy="6" r="2" />
+                <circle cx="10" cy="12" r="2" />
+                <circle cx="18" cy="18" r="2" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn"
+              id="clear-chat-btn"
+              title="Clear current conversation"
+              aria-label="Clear current conversation"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18" />
+                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6M14 11v6" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="chat-viewport" id="chat-viewport">
+          <div class="chat-content">
+            <!-- Welcome screen -->
+            <section class="welcome-screen" id="welcome-screen" aria-label="Welcome to Nexora AI">
+              <div class="welcome-emblem" aria-hidden="true">
+                <div class="welcome-emblem-ring"></div>
+                <div class="welcome-emblem-core">
+                  <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
+                    <defs>
+                      <linearGradient id="nexora-grad-hero" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#22d3ee" />
+                        <stop offset="50%" stop-color="#60a5fa" />
+                        <stop offset="100%" stop-color="#818cf8" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M24 4L41.3 14V34L24 44L6.7 34V14L24 4Z"
+                      fill="rgba(34, 211, 238, 0.08)"
+                      stroke="url(#nexora-grad-hero)"
+                      stroke-width="2"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M16.5 31.5V16.5L31.5 31.5V16.5"
+                      stroke="#f8fafc"
+                      stroke-width="2.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <circle cx="24" cy="4" r="2.2" fill="#22d3ee" />
+                    <circle cx="41.3" cy="34" r="2" fill="#818cf8" />
+                    <circle cx="6.7" cy="34" r="2" fill="#38bdf8" />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="welcome-eyebrow">NEXORA INTELLIGENCE CORE</div>
+              <h2 class="welcome-title">What can I help you build today?</h2>
+              <p class="welcome-subtitle">
+                Fast, context-aware conversations routed securely through your FastAPI backend and Google Gemini.
+              </p>
+
+              <div class="starter-grid" role="list">
+                <button
+                  type="button"
+                  class="starter-card"
+                  role="listitem"
+                  data-prompt="Explain how async/await works in Python FastAPI with a short practical example."
+                >
+                  <span class="starter-icon starter-icon--cyan" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="16 18 22 12 16 6" />
+                      <polyline points="8 6 2 12 8 18" />
+                    </svg>
+                  </span>
+                  <span class="starter-title">Explain a concept</span>
+                  <span class="starter-desc">Break down async/await in FastAPI with an example</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="starter-card"
+                  role="listitem"
+                  data-prompt="Help me design a clean REST API error response structure for a web app."
+                >
+                  <span class="starter-icon starter-icon--indigo" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                      <path d="M14 17.5h7M17.5 14v7" />
+                    </svg>
+                  </span>
+                  <span class="starter-title">Architect a system</span>
+                  <span class="starter-desc">Design clean REST API error responses</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="starter-card"
+                  role="listitem"
+                  data-prompt="Give me 5 creative feature ideas to add next to an AI chat assistant like Nexora AI."
+                >
+                  <span class="starter-icon starter-icon--violet" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" />
+                    </svg>
+                  </span>
+                  <span class="starter-title">Brainstorm features</span>
+                  <span class="starter-desc">Explore high-impact ideas for Nexora AI</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="starter-card"
+                  role="listitem"
+                  data-prompt="Compare JSON, YAML, and TOML in a concise table showing best use cases for each."
+                >
+                  <span class="starter-icon starter-icon--emerald" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="16" rx="2" />
+                      <path d="M3 10h18M9 4v16" />
+                    </svg>
+                  </span>
+                  <span class="starter-title">Compare formats</span>
+                  <span class="starter-desc">Summarize JSON vs. YAML vs. TOML in a table</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- Active conversation stream -->
+            <div class="message-list" id="message-list" role="log" aria-live="polite" aria-relevant="additions"></div>
+          </div>
+
+          <button
+            type="button"
+            class="scroll-bottom-btn"
+            id="scroll-bottom-btn"
+            aria-label="Scroll to latest message"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M6 13l6 6 6-6" />
+            </svg>
+          </button>
+        </main>
+
+        <!-- Bottom composer dock -->
+        <footer class="composer-dock">
+          <div class="composer-inner">
+            <div class="context-bar" id="context-bar" hidden>
+              <span class="context-bar-label" id="context-text">Context: 0 / 50 messages</span>
+              <div class="context-track" aria-hidden="true">
+                <div class="context-track-fill" id="context-bar-fill"></div>
+              </div>
+            </div>
+
+            <form class="composer-form" id="chat-form" novalidate>
+              <label class="sr-only" for="message-input">Message Nexora AI</label>
+              <textarea
+                id="message-input"
+                class="composer-input"
+                rows="1"
+                placeholder="Ask Nexora AI anything..."
+                maxlength="16000"
+                autocomplete="off"
+                spellcheck="true"
+              ></textarea>
+
+              <div class="composer-actions">
+                <span class="char-counter" id="char-counter" hidden>0 / 16,000</span>
+                <button
+                  type="submit"
+                  class="send-btn"
+                  id="send-btn"
+                  aria-label="Send message"
+                  disabled
+                >
+                  <svg class="send-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                  <span class="send-spinner" aria-hidden="true"></span>
+                </button>
+              </div>
+            </form>
+
+            <p class="composer-hint">
+              <span><kbd>Enter</kbd> to send</span>
+              <span aria-hidden="true">·</span>
+              <span><kbd>Shift</kbd> + <kbd>Enter</kbd> for new line</span>
+              <span class="hint-optional" aria-hidden="true">·</span>
+              <span class="hint-optional">Responses may contain inaccuracies</span>
+            </p>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- Optional model parameters modal -->
+    <div class="modal" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" hidden>
+      <div class="modal-backdrop" id="settings-backdrop"></div>
+      <div class="modal-panel">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title" id="settings-modal-title">Request Parameters</h2>
+            <p class="modal-subtitle">
+              Optional overrides sent with <code>/api/chat</code>. Leave unset to use backend <code>.env</code> defaults.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="settings-close-btn"
+            aria-label="Close parameters dialog"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form id="settings-form" class="modal-body" novalidate>
+          <div class="form-field">
+            <div class="field-label-row">
+              <label for="setting-system-prompt">System prompt</label>
+              <span class="field-meta" id="prompt-char-counter">0 / 4,000</span>
+            </div>
+            <textarea
+              id="setting-system-prompt"
+              class="field-textarea"
+              rows="3"
+              maxlength="4000"
+              placeholder="Optional custom instructions for Nexora AI..."
+            ></textarea>
+          </div>
+
+          <div class="form-field">
+            <div class="field-label-row">
+              <label class="checkbox-label" for="setting-temperature-enabled">
+                <input type="checkbox" id="setting-temperature-enabled" />
+                <span>Override temperature</span>
+              </label>
+              <span class="field-value-badge" id="setting-temperature-value">Default</span>
+            </div>
+            <input
+              type="range"
+              id="setting-temperature"
+              class="field-range"
+              min="0"
+              max="2"
+              step="0.1"
+              value="0.7"
+              disabled
+            />
+            <div class="range-scale" aria-hidden="true">
+              <span>0.0 Precise</span>
+              <span>1.0 Balanced</span>
+              <span>2.0 Creative</span>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <div class="field-label-row">
+              <label for="setting-max-tokens">Max output tokens</label>
+              <span class="field-meta">1 – 8,192</span>
+            </div>
+            <input
+              type="number"
+              id="setting-max-tokens"
+              class="field-input"
+              min="1"
+              max="8192"
+              step="1"
+              placeholder="Leave blank for backend default"
+            />
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn--ghost" id="settings-reset-btn">Reset Defaults</button>
+            <div class="modal-footer-actions">
+              <button type="button" class="btn btn--secondary" id="settings-cancel-btn">Cancel</button>
+              <button type="submit" class="btn btn--primary">Save</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Custom confirmation modal -->
+    <div class="modal" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-description" hidden>
+      <div class="modal-backdrop" id="confirm-backdrop"></div>
+      <div class="modal-panel modal-panel--compact">
+        <div class="modal-header">
+          <h2 class="modal-title" id="confirm-title">Confirm Action</h2>
+        </div>
+        <p class="confirm-text" id="confirm-description"></p>
+        <div class="modal-footer modal-footer--end">
+          <button type="button" class="btn btn--secondary" id="confirm-cancel-btn">Cancel</button>
+          <button type="button" class="btn btn--danger" id="confirm-ok-btn">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast notifications -->
+    <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Application scripts (classic deferred for compatibility with FastAPI, Live Server & file://) -->
+    <script src="./js/config.js" defer></script>
+    <script src="./js/storage.js" defer></script>
+    <script src="./js/markdown.js" defer></script>
+    <script src="./js/api.js" defer></script>
+    <script src="./js/app.js" defer></script>
+  </body>
+</html>
