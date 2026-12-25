@@ -24,7 +24,7 @@ DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
     "http://127.0.0.1:8000",
 )
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_SYSTEM_PROMPT = (
     "You are Nexora AI, a helpful, accurate, and concise assistant."
 )
