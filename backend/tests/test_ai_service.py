@@ -433,3 +433,122 @@ def test_settings_handles_blank_env_values_and_secret_masking() -> None:
     secret_settings = Settings(_env_file=None, gemini_api_key="AIza-secret-value")
     assert "AIza-secret-value" not in repr(secret_settings)
     assert secret_settings.get_gemini_api_key() == "AIza-secret-value"
+
+
+def test_gemini_provider_handles_malformed_sdk_responses() -> None:
+    class RaisingTextResponse:
+        prompt_feedback = None
+        candidates = ()
+        usage_metadata = None
+
+        @property
+        def text(self) -> str:
+            raise ValueError("Cannot convert non-text part to text")
+
+    for bad_response in (
+        None,
+        RaisingTextResponse(),
+        SimpleNamespace(text=None, prompt_feedback=None, candidates="not-a-list", usage_metadata=None),
+        SimpleNamespace(text=None, prompt_feedback=None, candidates=[None], usage_metadata=None),
+    ):
+        provider = GeminiProvider(
+            api_key="key",
+            model="gemini-3.8-flash",
+            client=make_fake_gemini_client(response=bad_response),
+        )
+        with pytest.raises(AIResponseError) as exc_info:
+            asyncio.run(provider.generate_chat_response("Hello"))
+        assert exc_info.value.status_code == 502
+        assert exc_info.value.code == "ai_invalid_response"
+
+
+def test_gemini_provider_ignores_malformed_usage_metadata() -> None:
+    response = SimpleNamespace(
+        text="Valid reply",
+        prompt_feedback=None,
+        candidates=[SimpleNamespace(finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=True,
+            candidates_token_count=-5,
+            total_token_count="not-an-int",
+        ),
+    )
+    provider = GeminiProvider(
+        api_key="key",
+        model="gemini-3.8-flash",
+        client=make_fake_gemini_client(response=response),
+    )
+
+    result = asyncio.run(provider.generate_chat_response("Hello"))
+    assert result.reply == "Valid reply"
+    assert result.usage is None
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"timeout_seconds": float("inf")},
+        {"timeout_seconds": float("nan")},
+        {"default_temperature": -0.5},
+        {"default_temperature": 2.5},
+        {"default_temperature": True},
+        {"default_max_output_tokens": 0},
+        {"default_max_output_tokens": 8193},
+        {"default_max_output_tokens": False},
+    ],
+)
+def test_gemini_provider_rejects_invalid_numeric_defaults(kwargs: dict[str, object]) -> None:
+    with pytest.raises(AIConfigurationError):
+        GeminiProvider(api_key="key", model="gemini-3.8-flash", **kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "call_kwargs",
+    [
+        {"temperature": float("nan")},
+        {"temperature": 2.5},
+        {"temperature": False},
+        {"max_output_tokens": 0},
+        {"max_output_tokens": 8193},
+        {"max_output_tokens": True},
+    ],
+)
+def test_gemini_provider_enforces_request_parameter_bounds(
+    call_kwargs: dict[str, object],
+) -> None:
+    fake_client = make_fake_gemini_client()
+    provider = GeminiProvider(
+        api_key="key",
+        model="gemini-3.8-flash",
+        client=fake_client,
+    )
+
+    with pytest.raises(AIBadRequestError):
+        asyncio.run(provider.generate_chat_response("Hello", **call_kwargs))  # type: ignore[arg-type]
+
+    fake_client.aio.models.generate_content.assert_not_awaited()
+
+
+def test_gemini_provider_aclose_clears_client_even_on_error() -> None:
+    fake_client = make_fake_gemini_client(
+        response=SimpleNamespace(
+            text="ok",
+            prompt_feedback=None,
+            candidates=[],
+            usage_metadata=None,
+        )
+    )
+    fake_client.aio.aclose.side_effect = RuntimeError("close failed")
+    provider = GeminiProvider(api_key="key", model="gemini-3.8-flash")
+
+    with patch("app.services.ai.gemini.genai.Client", return_value=fake_client):
+        asyncio.run(provider.generate_chat_response("Hello"))
+
+    with pytest.raises(RuntimeError, match="close failed"):
+        asyncio.run(provider.aclose())
+    assert provider._client is None
+
+
+def test_settings_rejects_malformed_allowed_origins_json() -> None:
+    with pytest.raises(ValueError, match="ALLOWED_ORIGINS JSON value is invalid"):
+        Settings(_env_file=None, allowed_origins="[http://localhost:3000")

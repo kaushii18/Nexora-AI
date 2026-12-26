@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -21,7 +22,7 @@ from app.core.exceptions import (
     AIResponseError,
     AITimeoutError,
 )
-from app.schemas.chat import ChatMessage, UsageMetadata
+from app.schemas.chat import MAX_OUTPUT_TOKENS_LIMIT, ChatMessage, UsageMetadata
 from app.services.ai.base import AIProvider, ChatResult
 
 logger = logging.getLogger(__name__)
@@ -56,13 +57,21 @@ def _build_contents(
     return contents
 
 
+def _safe_non_negative_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value >= 0 else None
+
+
 def _extract_usage(response: Any) -> UsageMetadata | None:
     usage = getattr(response, "usage_metadata", None)
     if usage is None:
         return None
-    prompt_tokens = getattr(usage, "prompt_token_count", None)
-    completion_tokens = getattr(usage, "candidates_token_count", None)
-    total_tokens = getattr(usage, "total_token_count", None)
+    prompt_tokens = _safe_non_negative_int(getattr(usage, "prompt_token_count", None))
+    completion_tokens = _safe_non_negative_int(
+        getattr(usage, "candidates_token_count", None)
+    )
+    total_tokens = _safe_non_negative_int(getattr(usage, "total_token_count", None))
     if prompt_tokens is None and completion_tokens is None and total_tokens is None:
         return None
     return UsageMetadata(
@@ -73,10 +82,17 @@ def _extract_usage(response: Any) -> UsageMetadata | None:
 
 
 def _extract_reply_text(response: Any) -> str:
+    if response is None:
+        raise AIResponseError("The AI provider returned an empty response.")
+
     prompt_feedback = getattr(response, "prompt_feedback", None)
     block_reason = getattr(prompt_feedback, "block_reason", None)
 
-    text = getattr(response, "text", None)
+    try:
+        text = getattr(response, "text", None)
+    except (ValueError, AttributeError, TypeError):
+        text = None
+
     if isinstance(text, str) and text.strip():
         return text.strip()
 
@@ -84,9 +100,14 @@ def _extract_reply_text(response: Any) -> str:
         reason = _format_enum_value(block_reason)
         raise AIResponseError(f"The prompt was blocked by the AI provider ({reason}).")
 
-    candidates = getattr(response, "candidates", None) or []
-    if candidates:
-        finish_reason = getattr(candidates[0], "finish_reason", None)
+    candidates = getattr(response, "candidates", None)
+    if isinstance(candidates, (list, tuple)) and candidates:
+        first_candidate = candidates[0]
+        finish_reason = (
+            getattr(first_candidate, "finish_reason", None)
+            if first_candidate is not None
+            else None
+        )
         if finish_reason is not None:
             reason = _format_enum_value(finish_reason)
             raise AIResponseError(
@@ -115,8 +136,26 @@ class GeminiProvider(AIProvider):
             raise AIConfigurationError(
                 "GEMINI_MODEL must be set to a valid Gemini model name."
             )
-        if timeout_seconds <= 0:
-            raise AIConfigurationError("AI_TIMEOUT_SECONDS must be greater than zero.")
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise AIConfigurationError(
+                "AI_TIMEOUT_SECONDS must be a finite number greater than zero."
+            )
+        if default_temperature is not None and (
+            isinstance(default_temperature, bool)
+            or not math.isfinite(default_temperature)
+            or not (0.0 <= default_temperature <= 2.0)
+        ):
+            raise AIConfigurationError(
+                "GEMINI_TEMPERATURE must be a finite number between 0.0 and 2.0."
+            )
+        if default_max_output_tokens is not None and (
+            isinstance(default_max_output_tokens, bool)
+            or not isinstance(default_max_output_tokens, int)
+            or not (1 <= default_max_output_tokens <= MAX_OUTPUT_TOKENS_LIMIT)
+        ):
+            raise AIConfigurationError(
+                f"GEMINI_MAX_OUTPUT_TOKENS must be an integer between 1 and {MAX_OUTPUT_TOKENS_LIMIT}."
+            )
 
         self._api_key = api_key.strip() if api_key else None
         self._model = normalized_model
@@ -180,6 +219,14 @@ class GeminiProvider(AIProvider):
             temperature if temperature is not None else self._default_temperature
         )
         if effective_temp is not None:
+            if (
+                isinstance(effective_temp, bool)
+                or not math.isfinite(effective_temp)
+                or not (0.0 <= effective_temp <= 2.0)
+            ):
+                raise AIBadRequestError(
+                    "Temperature must be a finite number between 0.0 and 2.0."
+                )
             config_kwargs["temperature"] = effective_temp
 
         effective_max_tokens = (
@@ -188,6 +235,14 @@ class GeminiProvider(AIProvider):
             else self._default_max_output_tokens
         )
         if effective_max_tokens is not None:
+            if (
+                isinstance(effective_max_tokens, bool)
+                or not isinstance(effective_max_tokens, int)
+                or not (1 <= effective_max_tokens <= MAX_OUTPUT_TOKENS_LIMIT)
+            ):
+                raise AIBadRequestError(
+                    f"max_output_tokens must be an integer between 1 and {MAX_OUTPUT_TOKENS_LIMIT}."
+                )
             config_kwargs["max_output_tokens"] = effective_max_tokens
 
         if not config_kwargs:
@@ -302,8 +357,9 @@ class GeminiProvider(AIProvider):
 
     async def aclose(self) -> None:
         if self._client is not None and self._owns_client:
-            aio_client = getattr(self._client, "aio", None)
+            client = self._client
+            self._client = None
+            aio_client = getattr(client, "aio", None)
             aclose_fn = getattr(aio_client, "aclose", None)
             if aclose_fn is not None:
                 await aclose_fn()
-            self._client = None

@@ -1013,6 +1013,8 @@ a:hover {
 
 /* Bubbles */
 .message-bubble {
+  max-width: 100%;
+  min-width: 0;
   padding: 13px 17px;
   border-radius: var(--radius-lg);
   word-wrap: break-word;
@@ -1076,6 +1078,11 @@ a:hover {
 }
 
 /* Rich safe markdown inside assistant messages */
+.markdown-body {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .markdown-body > :first-child {
   margin-top: 0;
 }
@@ -1251,6 +1258,7 @@ a:hover {
 /* Loading indicator bubble */
 .loading-bubble {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 12px;
   padding: 13px 18px;
@@ -1624,6 +1632,8 @@ a:hover {
   position: relative;
   width: 100%;
   max-width: 490px;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
   border-radius: var(--radius-xl);
   background: var(--bg-surface-strong);
   border: 1px solid var(--border-default);
@@ -1788,6 +1798,10 @@ a:hover {
 }
 
 .toast {
+  max-width: min(420px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: pointer;
   padding: 10px 14px;
   border-radius: var(--radius-sm);
   background: rgba(15, 23, 42, 0.94);
@@ -1952,6 +1966,16 @@ a:hover {
     right: 18px;
     bottom: 122px;
   }
+
+  .conversation-delete {
+    opacity: 0.72;
+  }
+}
+
+@media (hover: none) {
+  .conversation-delete {
+    opacity: 0.72;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2001,6 +2025,28 @@ a:hover {
 
   .modal-footer {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .active-chat-title {
+    max-width: 145px;
+    font-size: 14.5px;
+  }
+
+  .error-actions {
+    flex-wrap: wrap;
+    padding-left: 0;
   }
 }
 

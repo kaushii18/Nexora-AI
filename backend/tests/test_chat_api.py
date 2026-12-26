@@ -19,10 +19,11 @@ from app.core.exceptions import (
     AIRateLimitError,
     AITimeoutError,
 )
-from app.main import create_app
+from app.main import _SECRET_FILTER, create_app
 from app.schemas.chat import (
     MAX_HISTORY_MESSAGES,
     MAX_MESSAGE_LENGTH,
+    MAX_TOTAL_HISTORY_CHARS,
     ChatMessage,
     UsageMetadata,
 )
@@ -234,7 +235,20 @@ def test_chat_endpoint_masks_unexpected_exception(test_settings: Settings) -> No
         },
         {"message": "Hi", "temperature": -0.1},
         {"message": "Hi", "temperature": 2.5},
+        {"message": "Hi", "temperature": True},
+        {"message": "Hi", "temperature": False},
         {"message": "Hi", "max_output_tokens": 0},
+        {"message": "Hi", "max_output_tokens": True},
+        {"message": "Hi\x00there"},
+        {"message": "Hi", "history": [{"role": "user", "content": "bad\x00msg"}]},
+        {"message": "Hi", "system_prompt": "sys\x00prompt"},
+        {
+            "message": "Hi",
+            "history": [
+                {"role": "user", "content": "x" * 15_000}
+                for _ in range((MAX_TOTAL_HISTORY_CHARS // 15_000) + 1)
+            ],
+        },
         {"message": "Hi", "system_prompt": "   "},
         {"message": "Hi", "unexpected_field": True},
     ],
@@ -316,3 +330,26 @@ def test_chat_endpoint_with_mocked_gemini_sdk_end_to_end(
         "completion_tokens": 3,
         "total_tokens": 10,
     }
+
+
+def test_secret_redacting_log_filter_masks_keys() -> None:
+    import logging
+
+    secret = "my-custom-backend-secret-12345"
+    _SECRET_FILTER.register_secret(secret)
+
+    record = logging.LogRecord(
+        name="nexora.test",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=1,
+        msg="Failed calling https://example.com?key=%s with %s and AIzaSyDummyKeyValue999999",
+        args=(secret, "AIzaSyAnotherFakeKey12345"),
+        exc_info=None,
+    )
+    assert _SECRET_FILTER.filter(record) is True
+    rendered = record.getMessage()
+    assert secret not in rendered
+    assert "AIzaSyDummyKeyValue999999" not in rendered
+    assert "AIzaSyAnotherFakeKey12345" not in rendered
+    assert "[REDACTED]" in rendered

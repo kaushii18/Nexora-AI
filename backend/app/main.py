@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,11 +21,69 @@ logger = logging.getLogger(__name__)
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
 
-def _configure_logging(level: str) -> None:
+_API_KEY_PATTERN = re.compile(
+    r"(AIza[0-9A-Za-z_\-]{12,}|([?&]key=)[^&\s\"']+)",
+    re.IGNORECASE,
+)
+
+
+class _SecretRedactingFilter(logging.Filter):
+    """Redact known API keys and key query parameters from log records."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._secrets: set[str] = set()
+
+    def register_secret(self, secret: str | None) -> None:
+        if secret and len(secret) >= 8:
+            self._secrets.add(secret)
+
+    def _redact(self, text: str) -> str:
+        redacted = text
+        for secret in self._secrets:
+            if secret in redacted:
+                redacted = redacted.replace(secret, "[REDACTED]")
+        if _API_KEY_PATTERN.search(redacted):
+            redacted = _API_KEY_PATTERN.sub(
+                lambda m: f"{m.group(2)}[REDACTED]" if m.group(2) else "[REDACTED]",
+                redacted,
+            )
+        return redacted
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+        except (TypeError, ValueError):
+            rendered = str(record.msg)
+        redacted = self._redact(rendered)
+        if redacted != rendered:
+            record.msg = redacted
+            record.args = ()
+        if record.exc_info and record.exc_text is None:
+            formatter = logging.Formatter()
+            exc_text = formatter.formatException(record.exc_info)
+            redacted_exc = self._redact(exc_text)
+            if redacted_exc != exc_text:
+                record.exc_text = redacted_exc
+                record.exc_info = None
+        return True
+
+
+_SECRET_FILTER = _SecretRedactingFilter()
+
+
+def _configure_logging(level: str, *, secret: str | None = None) -> None:
     logging.basicConfig(
         level=getattr(logging, level, logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    _SECRET_FILTER.register_secret(secret)
+    root_logger = logging.getLogger()
+    if _SECRET_FILTER not in root_logger.filters:
+        root_logger.addFilter(_SECRET_FILTER)
+    for handler in root_logger.handlers:
+        if _SECRET_FILTER not in handler.filters:
+            handler.addFilter(_SECRET_FILTER)
 
 
 def create_app(
@@ -34,7 +93,10 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
-    _configure_logging(resolved_settings.app_log_level)
+    _configure_logging(
+        resolved_settings.app_log_level,
+        secret=resolved_settings.get_gemini_api_key(),
+    )
 
     resolved_provider = ai_provider or create_ai_provider(resolved_settings)
 

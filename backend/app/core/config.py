@@ -111,7 +111,12 @@ class Settings(BaseSettings):
             if not raw:
                 return []
             if raw.startswith("["):
-                parsed = json.loads(raw)
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        "ALLOWED_ORIGINS JSON value is invalid."
+                    ) from exc
                 if not isinstance(parsed, list) or not all(
                     isinstance(item, str) for item in parsed
                 ):
