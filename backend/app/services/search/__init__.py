@@ -15,13 +15,31 @@ from app.services.search.factory import (
     list_registered_search_providers,
     register_search_provider,
 )
+from app.services.search.tavily import (
+    SearchAuthenticationError,
+    SearchConfigurationError,
+    SearchError,
+    SearchProviderError,
+    SearchRateLimitError,
+    SearchResponseError,
+    SearchTimeoutError,
+    TavilySearchProvider,
+)
 
 __all__ = [
     "MAX_SEARCH_RESULTS",
     "NullSearchProvider",
+    "SearchAuthenticationError",
+    "SearchConfigurationError",
+    "SearchError",
     "SearchProvider",
+    "SearchProviderError",
+    "SearchRateLimitError",
     "SearchResponse",
+    "SearchResponseError",
     "SearchResult",
+    "SearchTimeoutError",
+    "TavilySearchProvider",
     "UnknownSearchProviderError",
     "create_search_provider",
     "list_registered_search_providers",

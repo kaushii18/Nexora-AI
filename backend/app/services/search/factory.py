@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from app.core.config import get_settings
 from app.services.search.base import (
     SearchProvider,
     SearchResponse,
     validate_max_results,
     validate_query,
 )
+from app.services.search.tavily import TavilySearchProvider
 
 SearchProviderBuilder = Callable[[], SearchProvider]
 
@@ -57,6 +59,14 @@ def _normalize_provider_name(name: object) -> str:
 
 def _build_null_search_provider() -> SearchProvider:
     return NullSearchProvider()
+
+
+def _build_tavily_search_provider() -> SearchProvider:
+    settings = get_settings()
+    return TavilySearchProvider(
+        api_key=settings.get_tavily_api_key(),
+        timeout_seconds=settings.search_timeout_seconds,
+    )
 
 
 def register_search_provider(
@@ -111,3 +121,4 @@ def create_search_provider(name: str) -> SearchProvider:
 
 
 register_search_provider("none", _build_null_search_provider)
+register_search_provider("tavily", _build_tavily_search_provider)

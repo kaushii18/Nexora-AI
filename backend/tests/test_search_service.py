@@ -425,7 +425,7 @@ def test_list_registered_search_providers_has_deterministic_ordering() -> None:
 
     names = list_registered_search_providers()
     assert names == sorted(names)
-    assert names == ["alpha", "middle", "none", "zeta"]
+    assert names == ["alpha", "middle", "none", "tavily", "zeta"]
 
 
 def test_list_registered_search_providers_does_not_expose_mutable_state() -> None:

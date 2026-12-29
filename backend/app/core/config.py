@@ -45,12 +45,15 @@ class Settings(BaseSettings):
 
     ai_provider: str = "gemini"
     ai_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+    search_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = DEFAULT_GEMINI_MODEL
     gemini_system_prompt: str | None = DEFAULT_SYSTEM_PROMPT
     gemini_temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     gemini_max_output_tokens: int | None = Field(default=None, ge=1, le=8192)
+
+    tavily_api_key: SecretStr | None = None
 
     allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS)
@@ -78,7 +81,7 @@ class Settings(BaseSettings):
             raise ValueError("AI_PROVIDER must not be empty.")
         return normalized
 
-    @field_validator("gemini_api_key", mode="before")
+    @field_validator("gemini_api_key", "tavily_api_key", mode="before")
     @classmethod
     def _normalize_api_key(cls, value: Any) -> Any:
         if isinstance(value, str):
@@ -134,6 +137,13 @@ class Settings(BaseSettings):
         if self.gemini_api_key is None:
             return None
         secret = self.gemini_api_key.get_secret_value().strip()
+        return secret or None
+
+    def get_tavily_api_key(self) -> str | None:
+        """Return the plain Tavily API key for backend HTTP requests only."""
+        if self.tavily_api_key is None:
+            return None
+        secret = self.tavily_api_key.get_secret_value().strip()
         return secret or None
 
 
