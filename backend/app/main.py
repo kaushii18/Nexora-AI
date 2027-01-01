@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -16,13 +16,14 @@ from app.api.routes import chat, health
 from app.core.config import REPO_ROOT, Settings, get_settings
 from app.core.exceptions import AIError
 from app.services.ai import AIProvider, create_ai_provider
+from app.services.search import SearchError, SearchProvider, create_search_provider
 
 logger = logging.getLogger(__name__)
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
 
 _API_KEY_PATTERN = re.compile(
-    r"(AIza[0-9A-Za-z_\-]{12,}|([?&]key=)[^&\s\"']+)",
+    r"(AIza[0-9A-Za-z_\-]{12,}|tvly-[0-9A-Za-z_\-]{8,}|([?&]key=)[^&\s\"']+)",
     re.IGNORECASE,
 )
 
@@ -72,12 +73,19 @@ class _SecretRedactingFilter(logging.Filter):
 _SECRET_FILTER = _SecretRedactingFilter()
 
 
-def _configure_logging(level: str, *, secret: str | None = None) -> None:
+def _configure_logging(
+    level: str,
+    *,
+    secret: str | None = None,
+    secrets: Sequence[str | None] = (),
+) -> None:
     logging.basicConfig(
         level=getattr(logging, level, logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     _SECRET_FILTER.register_secret(secret)
+    for item in secrets:
+        _SECRET_FILTER.register_secret(item)
     root_logger = logging.getLogger()
     if _SECRET_FILTER not in root_logger.filters:
         root_logger.addFilter(_SECRET_FILTER)
@@ -90,34 +98,63 @@ def create_app(
     *,
     settings: Settings | None = None,
     ai_provider: AIProvider | None = None,
+    search_provider: SearchProvider | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
     _configure_logging(
         resolved_settings.app_log_level,
         secret=resolved_settings.get_gemini_api_key(),
+        secrets=(resolved_settings.get_tavily_api_key(),),
     )
 
-    resolved_provider = ai_provider or create_ai_provider(resolved_settings)
+    resolved_provider = (
+        ai_provider
+        if ai_provider is not None
+        else create_ai_provider(resolved_settings)
+    )
+    resolved_search_provider = (
+        search_provider
+        if search_provider is not None
+        else create_search_provider(
+            resolved_settings.search_provider,
+            settings=resolved_settings,
+        )
+    )
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         logger.info(
-            "Starting %s (env=%s, provider=%s, model=%s, configured=%s)",
+            "Starting %s (env=%s, provider=%s, model=%s, configured=%s, "
+            "search_provider=%s, search_configured=%s)",
             resolved_settings.app_name,
             resolved_settings.app_env,
             resolved_provider.provider_name,
             resolved_provider.model_name,
             resolved_provider.is_configured,
+            resolved_search_provider.provider_name,
+            resolved_search_provider.is_configured,
         )
         try:
             yield
         finally:
-            provider: AIProvider | None = getattr(
-                app_instance.state, "ai_provider", None
-            )
-            if provider is not None:
-                await provider.aclose()
+            cleanup_error: BaseException | None = None
+            for attr_name in ("ai_provider", "search_provider"):
+                provider = getattr(app_instance.state, attr_name, None)
+                if provider is None:
+                    continue
+                try:
+                    await provider.aclose()
+                except Exception as exc:  # noqa: BLE001 — always attempt closing all providers during shutdown
+                    logger.warning(
+                        "Error closing %s (%s)",
+                        attr_name,
+                        type(exc).__name__,
+                    )
+                    if cleanup_error is None:
+                        cleanup_error = exc
+            if cleanup_error is not None:
+                raise cleanup_error
 
     application = FastAPI(
         title=f"{resolved_settings.app_name} API",
@@ -127,6 +164,7 @@ def create_app(
     )
     application.state.settings = resolved_settings
     application.state.ai_provider = resolved_provider
+    application.state.search_provider = resolved_search_provider
 
     if resolved_settings.allowed_origins:
         application.add_middleware(
@@ -139,6 +177,13 @@ def create_app(
 
     @application.exception_handler(AIError)
     async def handle_ai_error(_request: Request, exc: AIError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.message, "code": exc.code},
+        )
+
+    @application.exception_handler(SearchError)
+    async def handle_search_error(_request: Request, exc: SearchError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.message, "code": exc.code},

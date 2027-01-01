@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from app.core.config import get_settings
+from fastapi import Request
+
+from app.core.config import Settings, get_settings
 from app.services.search.base import (
     SearchProvider,
     SearchResponse,
@@ -61,11 +63,11 @@ def _build_null_search_provider() -> SearchProvider:
     return NullSearchProvider()
 
 
-def _build_tavily_search_provider() -> SearchProvider:
-    settings = get_settings()
+def _build_tavily_search_provider(settings: Settings | None = None) -> SearchProvider:
+    resolved_settings = settings if settings is not None else get_settings()
     return TavilySearchProvider(
-        api_key=settings.get_tavily_api_key(),
-        timeout_seconds=settings.search_timeout_seconds,
+        api_key=resolved_settings.get_tavily_api_key(),
+        timeout_seconds=resolved_settings.search_timeout_seconds,
     )
 
 
@@ -95,7 +97,11 @@ def list_registered_search_providers() -> list[str]:
     return sorted(_SEARCH_REGISTRY)
 
 
-def create_search_provider(name: str) -> SearchProvider:
+def create_search_provider(
+    name: str,
+    *,
+    settings: Settings | None = None,
+) -> SearchProvider:
     """Instantiate the registered search provider for ``name``.
 
     Names are normalized, and the 'disabled' alias resolves to the built-in
@@ -111,12 +117,30 @@ def create_search_provider(name: str) -> SearchProvider:
             f"Unsupported search provider '{normalized}'. "
             f"Supported providers: {supported}."
         )
-    provider = builder()
+    if settings is not None and builder is _build_tavily_search_provider:
+        provider = _build_tavily_search_provider(settings)
+    else:
+        provider = builder()
     if not isinstance(provider, SearchProvider):
         raise ValueError(  # noqa: TRY004
             f"Search provider builder for '{normalized}' did not return a "
             "SearchProvider instance."
         )
+    return provider
+
+
+def get_search_provider(request: Request) -> SearchProvider:
+    """FastAPI dependency returning the app-scoped SearchProvider instance."""
+    provider: SearchProvider | None = getattr(
+        request.app.state, "search_provider", None
+    )
+    if provider is None:
+        settings: Settings = request.app.state.settings
+        provider = create_search_provider(
+            settings.search_provider,
+            settings=settings,
+        )
+        request.app.state.search_provider = provider
     return provider
 
 

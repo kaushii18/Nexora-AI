@@ -12,6 +12,7 @@ from app.services.search.factory import (
     NullSearchProvider,
     UnknownSearchProviderError,
     create_search_provider,
+    get_search_provider,
     list_registered_search_providers,
     register_search_provider,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "TavilySearchProvider",
     "UnknownSearchProviderError",
     "create_search_provider",
+    "get_search_provider",
     "list_registered_search_providers",
     "register_search_provider",
     "validate_max_results",

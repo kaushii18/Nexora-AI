@@ -45,6 +45,8 @@ class Settings(BaseSettings):
 
     ai_provider: str = "gemini"
     ai_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+    search_provider: str = "tavily"
+    search_max_results: int = Field(default=5, ge=1, le=50)
     search_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
 
     gemini_api_key: SecretStr | None = None
@@ -59,7 +61,7 @@ class Settings(BaseSettings):
         default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS)
     )
 
-    @field_validator("ai_provider", "gemini_model", mode="before")
+    @field_validator("ai_provider", "search_provider", "gemini_model", mode="before")
     @classmethod
     def _strip_required_strings(cls, value: Any) -> Any:
         if isinstance(value, str):
@@ -80,6 +82,21 @@ class Settings(BaseSettings):
         if not normalized:
             raise ValueError("AI_PROVIDER must not be empty.")
         return normalized
+
+    @field_validator("search_provider")
+    @classmethod
+    def _validate_search_provider(cls, value: str) -> str:
+        normalized = value.lower()
+        if not normalized:
+            raise ValueError("SEARCH_PROVIDER must not be empty.")
+        return normalized
+
+    @field_validator("search_max_results", mode="before")
+    @classmethod
+    def _reject_bool_search_max_results(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("SEARCH_MAX_RESULTS must be a positive integer.")  # noqa: TRY004
+        return value
 
     @field_validator("gemini_api_key", "tavily_api_key", mode="before")
     @classmethod
