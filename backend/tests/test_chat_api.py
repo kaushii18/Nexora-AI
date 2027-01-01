@@ -7,9 +7,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi.testclient import TestClient
-from google.genai import errors
-
 from app.core.config import Settings
 from app.core.exceptions import (
     AIBadRequestError,
@@ -28,6 +25,9 @@ from app.schemas.chat import (
     UsageMetadata,
 )
 from app.services.ai import AIProvider, ChatResult, GeminiProvider
+from fastapi.testclient import TestClient
+from google.genai import errors
+
 from tests.conftest import make_fake_gemini_client
 
 
@@ -75,6 +75,7 @@ class StubAIProvider(AIProvider):
         system_prompt: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        grounding_context: str | None = None,
     ) -> ChatResult:
         return await self.generate_mock(
             message=message,
@@ -82,6 +83,7 @@ class StubAIProvider(AIProvider):
             system_prompt=system_prompt,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            grounding_context=grounding_context,
         )
 
 

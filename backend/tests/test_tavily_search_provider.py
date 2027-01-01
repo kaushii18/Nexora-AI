@@ -9,8 +9,6 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from pydantic import ValidationError
-
 from app.core.config import Settings
 from app.services.search import (
     NullSearchProvider,
@@ -32,6 +30,7 @@ from app.services.search.tavily import (
     TAVILY_SEARCH_DEPTH,
     TAVILY_SEARCH_URL,
 )
+from pydantic import ValidationError
 
 FAKE_API_KEY = "tvly-test-super-secret-key-987654"
 

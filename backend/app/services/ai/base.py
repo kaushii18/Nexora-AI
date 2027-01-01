@@ -46,6 +46,7 @@ class AIProvider(ABC):
         system_prompt: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        grounding_context: str | None = None,
     ) -> ChatResult:
         """Generate a reply for the user message given prior conversation history."""
 

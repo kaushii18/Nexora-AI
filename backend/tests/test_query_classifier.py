@@ -7,7 +7,6 @@ import socket
 from unittest.mock import patch
 
 import pytest
-
 from app.services.search.base import MAX_QUERY_LENGTH
 from app.services.search.classifier import (
     ClassificationResult,
