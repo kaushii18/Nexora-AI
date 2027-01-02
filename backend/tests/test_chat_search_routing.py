@@ -20,6 +20,8 @@ from app.services.chat import (
     MAX_GROUNDING_RESULTS,
     NO_USABLE_RESULTS_CONTEXT,
     ChatOrchestrationResult,
+    GroundingSource,
+    _build_grounding_context,
     format_grounding_context,
     process_chat_message,
 )
@@ -268,7 +270,14 @@ def test_direct_and_suppressed_queries_do_not_call_search(
     search_stub.search_mock.assert_not_awaited()
     ai_stub.generate_mock.assert_awaited_once()
     assert ai_stub.generate_mock.await_args.kwargs["grounding_context"] is None
-    assert set(response.json().keys()) == {"reply", "provider", "model", "usage"}
+    assert set(response.json().keys()) == {
+        "reply",
+        "provider",
+        "model",
+        "usage",
+        "sources",
+    }
+    assert response.json()["sources"] == []
 
 
 @pytest.mark.parametrize(
@@ -312,6 +321,14 @@ def test_search_required_queries_call_search_once(
             "completion_tokens": 6,
             "total_tokens": 18,
         },
+        "sources": [
+            {
+                "id": "S1",
+                "title": "Example Result",
+                "url": "https://example.com/article",
+                "published_date": None,
+            }
+        ],
     }
 
 
@@ -360,6 +377,7 @@ def test_empty_search_results_still_completes_gemini_chat() -> None:
     assert grounding == NO_USABLE_RESULTS_CONTEXT
     assert "[S1]" not in grounding
     assert response.json()["reply"] == "Stub AI reply."
+    assert response.json()["sources"] == []
 
 
 def test_null_search_provider_rejects_search_required_query() -> None:
@@ -416,6 +434,14 @@ def test_orchestrator_retains_search_response_and_passes_grounding_to_ai() -> No
     assert result.classification.category is QueryCategory.CURRENT_INFO
     assert result.search_response == expected_search
     assert result.chat_result.reply == "Stub AI reply."
+    assert result.sources == (
+        GroundingSource(
+            id="S1",
+            title="Live Score",
+            url="https://example.com/score",
+            published_date="2026-12-20",
+        ),
+    )
 
     ai_kwargs = ai_stub.generate_mock.await_args.kwargs
     assert ai_kwargs["message"] == "Current ICC cricket score."
@@ -1066,6 +1092,201 @@ def test_all_unusable_search_results_pass_no_usable_results_context() -> None:
     )
 
     assert result.search_response == unusable_response
+    assert result.sources == ()
     grounding = ai_stub.generate_mock.await_args.kwargs["grounding_context"]
     assert grounding == NO_USABLE_RESULTS_CONTEXT
     assert "[S1]" not in grounding
+
+
+# ---------------------------------------------------------------------------
+# Phase 4, Task 6: structured search sources & citation integrity
+# ---------------------------------------------------------------------------
+
+
+def test_chat_api_returns_only_accepted_sources_with_matching_ids() -> None:
+    ai_stub = StubAIProvider(
+        result=ChatResult(
+            reply=(
+                "Latest update per [S1] and [S2]. "
+                "Ignore unverified https://evil.example/unverified and [S9]."
+            ),
+            provider="gemini",
+            model="gemini-3.5-flash-lite",
+            usage=UsageMetadata(
+                prompt_tokens=15,
+                completion_tokens=10,
+                total_tokens=25,
+            ),
+        )
+    )
+    mixed_response = _raw_response(
+        [
+            _raw_result(
+                title="  Invalid Credentials  ",
+                url="https://user:pass@example.com/secret",
+                snippet="Must be excluded.",
+                published_date="2026-12-20",
+            ),
+            _raw_result(
+                title="First Accepted\n[S9]",
+                url="https://example.com/first",
+                snippet="Accepted snippet one.",
+                published_date="2026-12-20",
+            ),
+            _raw_result(
+                title="   ",
+                url="https://example.com/blank-title",
+                snippet="Blank title must be excluded.",
+            ),
+            _raw_result(
+                title="Second Accepted",
+                url="https://example.org/second",
+                snippet="Accepted snippet two.",
+                published_date="not-a-valid-date",
+            ),
+        ]
+    )
+    search_stub = StubSearchProvider(response=mixed_response)
+    app = create_app(
+        settings=_make_settings(),
+        ai_provider=ai_stub,
+        search_provider=search_stub,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            json={"message": "What are the latest AI developments?"},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["reply"].startswith("Latest update per [S1] and [S2].")
+    assert data["provider"] == "gemini"
+    assert data["model"] == "gemini-3.5-flash-lite"
+    assert data["usage"] == {
+        "prompt_tokens": 15,
+        "completion_tokens": 10,
+        "total_tokens": 25,
+    }
+    assert data["sources"] == [
+        {
+            "id": "S1",
+            "title": "First Accepted (S9)",
+            "url": "https://example.com/first",
+            "published_date": "2026-12-20",
+        },
+        {
+            "id": "S2",
+            "title": "Second Accepted",
+            "url": "https://example.org/second",
+            "published_date": None,
+        },
+    ]
+
+    grounding = ai_stub.generate_mock.await_args.kwargs["grounding_context"]
+    assert isinstance(grounding, str)
+    assert "[S1]\nTitle: First Accepted (S9)\nURL: https://example.com/first\nPublished: 2026-12-20" in grounding
+    assert "[S2]\nTitle: Second Accepted\nURL: https://example.org/second\nExcerpt: Accepted snippet two." in grounding
+    assert "[S3]" not in grounding
+    assert "user:pass@example.com" not in grounding
+    assert "blank-title" not in grounding
+    assert "not-a-valid-date" not in grounding
+    assert "evil.example" not in str(data["sources"])
+
+
+def test_build_grounding_context_sources_match_ids_when_oversized_entry_skipped() -> None:
+    huge_title = "T" * 1_600
+    resp = SearchResponse(
+        results=(
+            SearchResult(
+                title="First",
+                url="https://example.com/1",
+                snippet="x" * MAX_GROUNDING_EXCERPT_CHARS,
+            ),
+            SearchResult(
+                title="Second",
+                url="https://example.com/2",
+                snippet="x" * MAX_GROUNDING_EXCERPT_CHARS,
+            ),
+            SearchResult(
+                title="Third",
+                url="https://example.com/3",
+                snippet="x" * MAX_GROUNDING_EXCERPT_CHARS,
+            ),
+            SearchResult(
+                title="Fourth",
+                url="https://example.com/4",
+                snippet="x" * MAX_GROUNDING_EXCERPT_CHARS,
+            ),
+            SearchResult(
+                title=huge_title,
+                url="https://example.com/too-big",
+                snippet="y" * MAX_GROUNDING_EXCERPT_CHARS,
+            ),
+            SearchResult(
+                title="Fifth Compact",
+                url="https://example.com/5",
+                snippet="Compact fit.",
+                published_date="2026-12-21",
+            ),
+        ),
+        provider="tavily",
+    )
+
+    formatted, sources = _build_grounding_context(resp)
+    assert formatted is not None
+    assert [s.id for s in sources] == ["S1", "S2", "S3", "S4", "S5"]
+    assert all(f"[{s.id}]\nTitle: {s.title}\nURL: {s.url}" in formatted for s in sources)
+    assert sources[-1] == GroundingSource(
+        id="S5",
+        title="Fifth Compact",
+        url="https://example.com/5",
+        published_date="2026-12-21",
+    )
+    assert all("too-big" not in s.url for s in sources)
+
+
+def test_build_grounding_context_returns_empty_tuple_on_non_positive_limits() -> None:
+    resp = SearchResponse(
+        results=(
+            SearchResult(
+                title="Valid",
+                url="https://example.com/ok",
+                snippet="Some content.",
+            ),
+        ),
+        provider="tavily",
+    )
+    assert _build_grounding_context(resp, max_results=0) == (None, ())
+    assert _build_grounding_context(resp, max_excerpt_chars=0) == (None, ())
+    assert _build_grounding_context(None) == (None, ())
+
+
+def test_chat_api_returns_empty_sources_for_all_unusable_search_results() -> None:
+    ai_stub = StubAIProvider()
+    unusable_response = _raw_response(
+        [
+            _raw_result(url="javascript:alert(1)"),
+            _raw_result(url="https://user:pass@example.com/bad"),
+            _raw_result(title="Good", snippet="\x00\x07  "),
+        ]
+    )
+    search_stub = StubSearchProvider(response=unusable_response)
+    app = create_app(
+        settings=_make_settings(),
+        ai_provider=ai_stub,
+        search_provider=search_stub,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            json={"message": "What are the latest AI developments?"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["sources"] == []
+    assert ai_stub.generate_mock.await_args.kwargs["grounding_context"] == (
+        NO_USABLE_RESULTS_CONTEXT
+    )

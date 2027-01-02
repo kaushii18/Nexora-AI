@@ -94,6 +94,9 @@
           { code: "empty_reply" },
         );
       }
+      if (!Array.isArray(data.sources)) {
+        data.sources = [];
+      }
       return data;
     },
   };

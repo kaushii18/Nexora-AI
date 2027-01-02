@@ -80,12 +80,23 @@ _RFC2822_SAFE_RE = re.compile(r"^[A-Za-z0-9, :+\-]+$")
 
 
 @dataclass(frozen=True, slots=True)
+class GroundingSource:
+    """A validated source included in the AI grounding context."""
+
+    id: str
+    title: str
+    url: str
+    published_date: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ChatOrchestrationResult:
     """Internal result retaining AI output, classification, and optional search data."""
 
     chat_result: ChatResult
     classification: ClassificationResult
     search_response: SearchResponse | None = None
+    sources: tuple[GroundingSource, ...] = ()
 
 
 def _is_forbidden_control_char(char: str) -> bool:
@@ -225,13 +236,13 @@ def _wrap_grounding_entries(entries: Sequence[str]) -> str:
     )
 
 
-def format_grounding_context(
+def _build_grounding_context(
     search_response: SearchResponse | None,
     *,
     max_results: int = MAX_GROUNDING_RESULTS,
     max_excerpt_chars: int = MAX_GROUNDING_EXCERPT_CHARS,
     max_context_chars: int = MAX_GROUNDING_CONTEXT_CHARS,
-) -> str | None:
+) -> tuple[str | None, tuple[GroundingSource, ...]]:
     """Format validated search results into a bounded grounding context string.
 
     Character limits are strict character caps (not token limits) covering source
@@ -239,14 +250,15 @@ def format_grounding_context(
     delimiters. Returns ``None`` when no usable results fit.
     """
     if search_response is None:
-        return None
+        return None, ()
     effective_max_results = min(max_results, MAX_GROUNDING_RESULTS)
     effective_max_excerpt = min(max_excerpt_chars, MAX_GROUNDING_EXCERPT_CHARS)
     effective_max_context = min(max_context_chars, MAX_GROUNDING_CONTEXT_CHARS)
     if effective_max_results <= 0 or effective_max_excerpt <= 0:
-        return None
+        return None, ()
 
     entries: list[str] = []
+    sources: list[GroundingSource] = []
     for result in search_response.results:
         if len(entries) >= effective_max_results:
             break
@@ -261,7 +273,8 @@ def format_grounding_context(
             continue
 
         published_date = _validate_published_date(result.published_date)
-        source_id = f"[S{len(entries) + 1}]"
+        source_label = f"S{len(entries) + 1}"
+        source_id = f"[{source_label}]"
         lines = [
             source_id,
             f"Title: {title}",
@@ -276,11 +289,34 @@ def format_grounding_context(
         if len(candidate_text) > effective_max_context:
             continue
         entries.append(entry)
+        sources.append(
+            GroundingSource(
+                id=source_label,
+                title=title,
+                url=url,
+                published_date=published_date,
+            )
+        )
 
     if not entries:
-        return None
-    return _wrap_grounding_entries(entries)
+        return None, ()
+    return _wrap_grounding_entries(entries), tuple(sources)
 
+
+def format_grounding_context(
+    search_response: SearchResponse | None,
+    *,
+    max_results: int = MAX_GROUNDING_RESULTS,
+    max_excerpt_chars: int = MAX_GROUNDING_EXCERPT_CHARS,
+    max_context_chars: int = MAX_GROUNDING_CONTEXT_CHARS,
+) -> str | None:
+    context, _sources = _build_grounding_context(
+        search_response,
+        max_results=max_results,
+        max_excerpt_chars=max_excerpt_chars,
+        max_context_chars=max_context_chars,
+    )
+    return context
 
 def _validate_classification(result: object) -> ClassificationResult:
     """Ensure a classifier produced a valid, internally consistent result."""
@@ -334,6 +370,7 @@ async def process_chat_message(
     search_response: SearchResponse | None = None
     search_executed = False
     grounding_context: str | None = None
+    grounding_sources: tuple[GroundingSource, ...] = ()
     grounding_mode = "none"
 
     if should_search:
@@ -348,7 +385,7 @@ async def process_chat_message(
             max_results=search_max_results,
         )
         search_executed = True
-        formatted = format_grounding_context(search_response)
+        formatted, grounding_sources = _build_grounding_context(search_response)
         if formatted is not None:
             grounding_context = formatted
             grounding_mode = "grounded"
@@ -381,4 +418,5 @@ async def process_chat_message(
         chat_result=chat_result,
         classification=classification,
         search_response=search_response,
+        sources=grounding_sources,
     )

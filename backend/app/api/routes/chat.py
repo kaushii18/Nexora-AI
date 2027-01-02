@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from app.schemas.chat import ChatRequest, ChatResponse, ErrorResponse
+from app.schemas.chat import ChatRequest, ChatResponse, ChatSource, ErrorResponse
 from app.services.ai import AIProvider, get_ai_provider
 from app.services.chat import DEFAULT_SEARCH_MAX_RESULTS, process_chat_message
 from app.services.search import SearchProvider, get_search_provider
@@ -70,4 +70,13 @@ async def chat(
         provider=result.provider,
         model=result.model,
         usage=result.usage,
+        sources=[
+            ChatSource(
+                id=source.id,
+                title=source.title,
+                url=source.url,
+                published_date=source.published_date,
+            )
+            for source in orchestration.sources
+        ],
     )

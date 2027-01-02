@@ -98,6 +98,15 @@ class UsageMetadata(BaseModel):
     total_tokens: int | None = Field(default=None, ge=0)
 
 
+class ChatSource(BaseModel):
+    """A validated web source supplied to the chat response."""
+
+    id: str
+    title: str
+    url: str
+    published_date: str | None = None
+
+
 class ChatResponse(BaseModel):
     """Response returned by POST /api/chat."""
 
@@ -105,6 +114,7 @@ class ChatResponse(BaseModel):
     provider: str
     model: str
     usage: UsageMetadata | None = None
+    sources: list[ChatSource] = Field(default_factory=list)
 
 
 class ErrorResponse(BaseModel):

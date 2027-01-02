@@ -439,6 +439,8 @@
     else bubble.textContent = message.content;
     stack.append(header, bubble);
     if (assistant) {
+      const sourcesSection = markdown.renderSources(message.sources);
+      if (sourcesSection) stack.append(sourcesSection);
       stack.append(createAssistantActions(message.content));
     } else if (message.failed && chat) {
       stack.append(createErrorCard(chat, message));
@@ -559,11 +561,14 @@
     try {
       const result = await api.chat(payload);
       user.failed = false;
-      targetChat.messages.push({
+      const assistantMessage = {
         role: "assistant",
         content: result.reply,
         model: result.model,
-      });
+      };
+      const sources = storage.normalizeSources(result.sources);
+      if (sources.length) assistantMessage.sources = sources;
+      targetChat.messages.push(assistantMessage);
       targetChat.updatedAt = new Date().toISOString();
       if ($("health-card").dataset.state === "offline") {
         const metadata = [result.provider, result.model]

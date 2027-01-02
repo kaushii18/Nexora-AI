@@ -1,6 +1,14 @@
 (() => {
   "use strict";
 
+  const SOURCE_ID_PATTERN = /^S[1-9]\d*$/i;
+
+  function safeSourceUrl(value) {
+    const validator = window.Nexora?.storage?.sanitizeSourceUrl;
+    if (typeof validator === "function") return validator(value);
+    return null;
+  }
+
   // Build DOM nodes directly. Model output is always treated as untrusted text.
   function inline(target, text) {
     const tokens =
@@ -8,17 +16,26 @@
     let offset = 0;
     for (const match of text.matchAll(tokens)) {
       target.append(text.slice(offset, match.index));
-      const node = document.createElement(
-        match[1] ? "code" : match[2] ? "strong" : match[3] ? "em" : "a",
-      );
-      node.textContent = match[1] || match[2] || match[3] || match[4];
-      if (match[1]) node.className = "inline-code";
       if (match[5]) {
-        node.href = match[5];
-        node.target = "_blank";
-        node.rel = "noopener noreferrer";
+        const href = safeSourceUrl(match[5]);
+        if (href) {
+          const link = document.createElement("a");
+          link.textContent = match[4];
+          link.href = href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          target.append(link);
+        } else {
+          target.append(match[0]);
+        }
+      } else {
+        const node = document.createElement(
+          match[1] ? "code" : match[2] ? "strong" : "em",
+        );
+        node.textContent = match[1] || match[2] || match[3];
+        if (match[1]) node.className = "inline-code";
+        target.append(node);
       }
-      target.append(node);
       offset = match.index + match[0].length;
     }
     target.append(text.slice(offset));
@@ -215,5 +232,161 @@
     return body;
   }
 
-  window.Nexora.markdown = { render, copyText };
+  function createSourceGlobeIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "13");
+    svg.setAttribute("height", "13");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const circle = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "circle",
+    );
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "9");
+    const meridian = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "path",
+    );
+    meridian.setAttribute(
+      "d",
+      "M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
+    );
+    svg.append(circle, meridian);
+    return svg;
+  }
+
+  function createExternalLinkIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "13");
+    svg.setAttribute("height", "13");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("class", "source-external-icon");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute(
+      "d",
+      "M14 4h6v6M10 14L20 4M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4",
+    );
+    svg.append(path);
+    return svg;
+  }
+
+  function renderSources(sources) {
+    if (!Array.isArray(sources) || !sources.length) return null;
+
+    const list = document.createElement("ul");
+    list.className = "sources-list";
+
+    let renderedCount = 0;
+    for (const source of sources) {
+      if (!source || typeof source !== "object") continue;
+      const titleText = typeof source.title === "string" ? source.title.trim() : "";
+      if (!titleText) continue;
+
+      const rawId = typeof source.id === "string" ? source.id.trim() : "";
+      const sourceId = SOURCE_ID_PATTERN.test(rawId) ? rawId.toUpperCase() : null;
+      const safeUrl = safeSourceUrl(source.url);
+      const publishedDate =
+        typeof source.published_date === "string" && source.published_date.trim()
+          ? source.published_date.trim()
+          : null;
+
+      const item = document.createElement("li");
+      item.className = safeUrl ? "source-item" : "source-item is-invalid";
+
+      const container = document.createElement(safeUrl ? "a" : "div");
+      container.className = safeUrl
+        ? "source-link"
+        : "source-link source-link--disabled";
+      if (safeUrl) {
+        container.href = safeUrl;
+        container.target = "_blank";
+        container.rel = "noopener noreferrer";
+      }
+
+      if (sourceId) {
+        const badge = document.createElement("span");
+        badge.className = "source-id";
+        badge.textContent = sourceId;
+        container.append(badge);
+      }
+
+      const body = document.createElement("span");
+      body.className = "source-body";
+
+      const title = document.createElement("span");
+      title.className = "source-title";
+      title.textContent = titleText;
+      body.append(title);
+
+      const meta = document.createElement("span");
+      meta.className = "source-meta";
+      if (safeUrl) {
+        try {
+          const domain = document.createElement("span");
+          domain.className = "source-domain";
+          domain.textContent = new URL(safeUrl).hostname;
+          meta.append(domain);
+        } catch {
+          // Ignore malformed hostname extraction if URL parsing unexpectedly fails.
+        }
+      } else {
+        const note = document.createElement("span");
+        note.className = "source-meta-note";
+        note.textContent = "Link unavailable";
+        meta.append(note);
+      }
+      if (publishedDate) {
+        const dateEl = document.createElement("span");
+        dateEl.className = "source-date";
+        dateEl.textContent = publishedDate;
+        meta.append(dateEl);
+      }
+      if (meta.childNodes.length) {
+        body.append(meta);
+      }
+
+      container.append(body);
+      if (safeUrl) {
+        container.append(createExternalLinkIcon());
+      }
+
+      item.append(container);
+      list.append(item);
+      renderedCount++;
+    }
+
+    if (!renderedCount) return null;
+
+    const section = document.createElement("section");
+    section.className = "sources-section";
+    section.setAttribute("aria-label", "Sources");
+
+    const header = document.createElement("div");
+    header.className = "sources-header";
+    const label = document.createElement("span");
+    label.className = "sources-label";
+    label.textContent = "Sources";
+    const count = document.createElement("span");
+    count.className = "sources-count";
+    count.textContent = String(renderedCount);
+    header.append(createSourceGlobeIcon(), label, count);
+
+    section.append(header, list);
+    return section;
+  }
+
+  window.Nexora.markdown = { render, renderSources, copyText };
 })();

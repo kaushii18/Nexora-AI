@@ -140,6 +140,7 @@ def test_chat_endpoint_returns_ai_response_with_history(test_settings: Settings)
             "completion_tokens": 5,
             "total_tokens": 15,
         },
+        "sources": [],
     }
 
     call_kwargs = stub.generate_mock.await_args.kwargs
@@ -167,6 +168,7 @@ def test_chat_endpoint_minimal_payload_defaults_history(test_settings: Settings)
         "provider": "gemini",
         "model": "gemini-3.8-flash",
         "usage": None,
+        "sources": [],
     }
     assert stub.generate_mock.await_args.kwargs["history"] == []
 
